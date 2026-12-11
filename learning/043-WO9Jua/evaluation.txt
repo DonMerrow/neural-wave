@@ -1,0 +1,18 @@
+
+odd:
+  Examples: 400
+  Force t20 RMSE: 0.172198347956
+  Force t32 RMSE: 0.201015749076
+  Force t20 MAE:  0.127005487298
+  Force t32 MAE:  0.144429857231
+  Maximum t20 error: 0.539047560029
+  Maximum t32 error: 0.654028274774
+
+dual:
+  Examples: 400
+  Force t20 RMSE: 0.161237435184
+  Force t32 RMSE: 0.154766837817
+  Force t20 MAE:  0.118825049375
+  Force t32 MAE:  0.110501975636
+  Maximum t20 error: 0.522807351427
+  Maximum t32 error: 0.531333694107

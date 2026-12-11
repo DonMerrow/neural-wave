@@ -1,0 +1,16 @@
+train examples: 100
+  Mass RMSE:       0.164285359966
+  Acceleration:    0.448483699015
+  Force t20 RMSE:  0.180592911095
+  Force t32 RMSE:  0.176055750615
+  Force t20 MAE:   0.131552145905
+  Force t32 MAE:   0.123120995151
+  Joint RMSE:      0.270063295657
+validation examples: 36
+  Mass RMSE:       0.162770848456
+  Acceleration:    0.418002188737
+  Force t20 RMSE:  0.156553026018
+  Force t32 RMSE:  0.150363695195
+  Force t20 MAE:   0.114597493129
+  Force t32 MAE:   0.106740853000
+  Joint RMSE:      0.249167749560
