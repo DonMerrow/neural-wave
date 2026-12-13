@@ -97,3 +97,27 @@ architectural development.
 This release is an experimental research snapshot.
 The complete training workflow is not yet packaged
 as a single automated reproduction command.
+
+## GPU trainer source snapshot
+
+The December 13 source update adds the CUDA host assembly and PTX under
+`gpu/`, along with the experimental language trainer under `language/`.
+The published CPU reference can still be reproduced using the steps above.
+
+The vector trainer includes a coupling table assembled from source. Run the
+following from the repository root to generate the input used by
+`.incbin` in its host assembly:
+
+```sh
+mkdir -p build
+vector_dir=language/vector-113-F3E4oanm
+as --64 "$vector_dir/coupling.s" -o build/coupling.o
+objcopy -O binary -j .rodata build/coupling.o "$vector_dir/coupling.bin"
+```
+
+With the generated coupling table, 32 of the 39 added host assembly files
+assembled successfully. The remaining seven probes require local weight
+fixtures (`start.bin` or `expanded.bin`). Full GPU execution requires a
+compatible NVIDIA GPU and CUDA toolchain, plus the inputs for the chosen
+experiment. This source snapshot includes no local training datasets or
+checkpoints. The GPU training run was not replayed for this publication.

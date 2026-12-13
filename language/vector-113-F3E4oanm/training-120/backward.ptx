@@ -1,0 +1,289 @@
+.version 8.4
+.target sm_86
+.address_size 64
+
+.visible .entry wave_vector_backward(
+    .param .u64 parameters,
+    .param .u64 topology,
+    .param .u64 coupling,
+    .param .u64 history,
+    .param .u64 adjoint,
+    .param .u64 gradients
+)
+.reqntid 128, 1, 1
+{
+    .reg .pred %p<16>;
+    .reg .b32 %r<32>;
+    .reg .b64 %rd<48>;
+    .reg .f64 %d<48>;
+
+    ld.param.u64 %rd0, [parameters];
+    ld.param.u64 %rd1, [topology];
+    ld.param.u64 %rd2, [coupling];
+    ld.param.u64 %rd3, [history];
+    ld.param.u64 %rd4, [adjoint];
+    ld.param.u64 %rd5, [gradients];
+
+    mov.u32 %r0, %tid.x;
+    mov.u32 %r1, 64;
+
+    mul.wide.u32 %rd6, %r0, 8;
+    mul.wide.u32 %rd7, %r0, 24;
+
+    mov.f64 %d0, 0d0000000000000000;
+    mov.f64 %d1, %d0;
+
+    setp.ge.u32 %p0, %r0, 125;
+
+TIME_LOOP:
+
+    // Extended history: frames 0 and 1
+    // contain the initial displacement.
+
+    mul.wide.u32 %rd8, %r1, 3000;
+
+    add.u64 %rd9, %rd3, %rd8;
+    add.u64 %rd10, %rd4, %rd8;
+    add.u64 %rd11, %rd10, 3000;
+
+    mov.f64 %d2, 0d3FD0000000000000;
+
+    setp.eq.u32 %p1, %r1, 1;
+    @%p1 mov.f64 %d2, 0d3FC0000000000000;
+
+    @%p0 bra EDGE_INIT;
+
+    add.u64 %rd12, %rd0, %rd6;
+
+    ld.global.f64 %d3, [%rd12];
+    ld.global.f64 %d4, [%rd12+9288];
+
+    mov.u32 %r2, 0;
+
+AXIS_LOOP:
+
+    mul.wide.u32 %rd13, %r2, 8;
+    add.u64 %rd14, %rd7, %rd13;
+
+    add.u64 %rd15, %rd9, %rd14;
+    add.u64 %rd16, %rd10, %rd14;
+    add.u64 %rd17, %rd11, %rd14;
+
+    ld.global.f64 %d5, [%rd15];
+    ld.global.f64 %d6, [%rd17];
+
+    mul.rn.f64 %d7, %d6, %d2;
+
+    // Nonlinear parameter derivatives.
+
+    mul.rn.f64 %d8, %d5, %d5;
+    add.rn.f64 %d9, %d8, 0d4000000000000000;
+
+    div.rn.f64 %d10, %d8, %d9;
+    mul.rn.f64 %d11, %d10, %d5;
+
+    mul.rn.f64 %d12, %d11, %d7;
+    sub.rn.f64 %d0, %d0, %d12;
+
+    mul.rn.f64 %d12, %d10, %d7;
+    sub.rn.f64 %d1, %d1, %d12;
+
+    // Local nonlinear state derivative.
+
+    mul.rn.f64 %d13, %d9, %d9;
+
+    add.rn.f64 %d14, %d8, 0d4018000000000000;
+    mul.rn.f64 %d14, %d14, %d8;
+    div.rn.f64 %d14, %d14, %d13;
+    mul.rn.f64 %d14, %d14, %d3;
+
+    mul.rn.f64 %d15, %d5, 0d4010000000000000;
+    div.rn.f64 %d15, %d15, %d13;
+    mul.rn.f64 %d15, %d15, %d4;
+
+    add.rn.f64 %d14, %d14, %d15;
+
+    // Temporal recurrence contribution.
+
+    ld.global.f64 %d16, [%rd16];
+
+    mov.f64 %d17, 0d4000000000000000;
+    @%p1 mov.f64 %d17, 0d3FF0000000000000;
+
+    fma.rn.f64 %d16, %d17, %d6, %d16;
+
+    mul.rn.f64 %d18, %d14, %d7;
+    sub.rn.f64 %d16, %d16, %d18;
+
+    @%p1 bra NODE_EDGE_INIT;
+
+    sub.u64 %rd18, %rd16, 3000;
+
+    ld.global.f64 %d19, [%rd18];
+    sub.rn.f64 %d19, %d19, %d6;
+    st.global.f64 [%rd18], %d19;
+
+NODE_EDGE_INIT:
+
+    mov.u32 %r3, 0;
+
+NODE_EDGE_LOOP:
+
+    mul.wide.u32 %rd19, %r3, 8;
+    add.u64 %rd20, %rd1, %rd19;
+
+    ld.global.u32 %r4, [%rd20];
+    ld.global.u32 %r5, [%rd20+4];
+
+    setp.eq.u32 %p2, %r0, %r4;
+    setp.eq.u32 %p3, %r0, %r5;
+    or.pred %p4, %p2, %p3;
+
+    @!%p4 bra NEXT_NODE_EDGE;
+
+    selp.u32 %r6, %r5, %r4, %p2;
+
+    mul.wide.u32 %rd21, %r6, 24;
+
+    add.u64 %rd22, %rd11, %rd21;
+    add.u64 %rd23, %rd11, %rd7;
+
+    ld.global.f64 %d20, [%rd22];
+    ld.global.f64 %d21, [%rd22+8];
+    ld.global.f64 %d22, [%rd22+16];
+
+    ld.global.f64 %d23, [%rd23];
+    ld.global.f64 %d24, [%rd23+8];
+    ld.global.f64 %d25, [%rd23+16];
+
+    sub.rn.f64 %d20, %d20, %d23;
+    sub.rn.f64 %d21, %d21, %d24;
+    sub.rn.f64 %d22, %d22, %d25;
+
+    mul.wide.u32 %rd24, %r3, 72;
+    mul.wide.u32 %rd25, %r2, 24;
+
+    add.u64 %rd26, %rd2, %rd24;
+    add.u64 %rd26, %rd26, %rd25;
+
+    ld.global.f64 %d26, [%rd26];
+    ld.global.f64 %d27, [%rd26+8];
+    ld.global.f64 %d28, [%rd26+16];
+
+    mul.rn.f64 %d29, %d26, %d20;
+    fma.rn.f64 %d29, %d27, %d21, %d29;
+    fma.rn.f64 %d29, %d28, %d22, %d29;
+
+    add.u64 %rd27, %rd0, %rd19;
+    ld.global.f64 %d30, [%rd27+1000];
+
+    mul.rn.f64 %d30, %d30, %d2;
+
+    fma.rn.f64 %d16, %d30, %d29, %d16;
+
+NEXT_NODE_EDGE:
+
+    add.u32 %r3, %r3, 1;
+    setp.lt.u32 %p5, %r3, 1036;
+    @%p5 bra NODE_EDGE_LOOP;
+
+    st.global.f64 [%rd16], %d16;
+
+    add.u32 %r2, %r2, 1;
+    setp.lt.u32 %p6, %r2, 3;
+    @%p6 bra AXIS_LOOP;
+
+EDGE_INIT:
+
+    mov.u32 %r7, %r0;
+
+EDGE_GRADIENT:
+
+    setp.ge.u32 %p7, %r7, 1036;
+    @%p7 bra STEP_DONE;
+
+    mul.wide.u32 %rd28, %r7, 8;
+    add.u64 %rd29, %rd1, %rd28;
+
+    ld.global.u32 %r8, [%rd29];
+    ld.global.u32 %r9, [%rd29+4];
+
+    mul.wide.u32 %rd30, %r8, 24;
+    mul.wide.u32 %rd31, %r9, 24;
+
+    add.u64 %rd32, %rd9, %rd30;
+    add.u64 %rd33, %rd9, %rd31;
+
+    ld.global.f64 %d20, [%rd32];
+    ld.global.f64 %d21, [%rd32+8];
+    ld.global.f64 %d22, [%rd32+16];
+
+    ld.global.f64 %d23, [%rd33];
+    ld.global.f64 %d24, [%rd33+8];
+    ld.global.f64 %d25, [%rd33+16];
+
+    sub.rn.f64 %d20, %d23, %d20;
+    sub.rn.f64 %d21, %d24, %d21;
+    sub.rn.f64 %d22, %d25, %d22;
+
+    add.u64 %rd34, %rd11, %rd30;
+    add.u64 %rd35, %rd11, %rd31;
+
+    mul.wide.u32 %rd36, %r7, 72;
+    add.u64 %rd37, %rd2, %rd36;
+
+    mov.f64 %d31, 0d0000000000000000;
+    mov.u32 %r10, 0;
+
+EDGE_AXIS:
+
+    ld.global.f64 %d26, [%rd37];
+    ld.global.f64 %d27, [%rd37+8];
+    ld.global.f64 %d28, [%rd37+16];
+
+    mul.rn.f64 %d29, %d26, %d20;
+    fma.rn.f64 %d29, %d27, %d21, %d29;
+    fma.rn.f64 %d29, %d28, %d22, %d29;
+
+    ld.global.f64 %d32, [%rd34];
+    ld.global.f64 %d33, [%rd35];
+
+    sub.rn.f64 %d32, %d32, %d33;
+
+    fma.rn.f64 %d31, %d32, %d29, %d31;
+
+    add.u64 %rd34, %rd34, 8;
+    add.u64 %rd35, %rd35, 8;
+    add.u64 %rd37, %rd37, 24;
+
+    add.u32 %r10, %r10, 1;
+    setp.lt.u32 %p8, %r10, 3;
+    @%p8 bra EDGE_AXIS;
+
+    add.u64 %rd38, %rd5, %rd28;
+
+    ld.global.f64 %d34, [%rd38+1000];
+    fma.rn.f64 %d34, %d31, %d2, %d34;
+    st.global.f64 [%rd38+1000], %d34;
+
+    add.u32 %r7, %r7, 128;
+    bra EDGE_GRADIENT;
+
+STEP_DONE:
+
+    bar.sync 0;
+
+    sub.u32 %r1, %r1, 1;
+    setp.gt.u32 %p9, %r1, 0;
+    @%p9 bra TIME_LOOP;
+
+    @%p0 bra DONE;
+
+    add.u64 %rd39, %rd5, %rd6;
+
+    st.global.f64 [%rd39], %d0;
+    st.global.f64 [%rd39+9288], %d1;
+
+DONE:
+    ret;
+}

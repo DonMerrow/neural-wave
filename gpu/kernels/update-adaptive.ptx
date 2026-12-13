@@ -1,0 +1,93 @@
+.version 8.4
+.target sm_86
+.address_size 64
+
+.visible .entry wave_update(
+    .param .u64 parameters,
+    .param .u64 gradients,
+    .param .u64 candidate,
+    .param .u64 error_flag,
+    .param .f64 learning_scale
+)
+{
+    .reg .pred %p<10>;
+    .reg .b32 %r<10>;
+    .reg .b64 %rd<10>;
+    .reg .f64 %d<10>;
+
+    mov.u32 %r0, %ctaid.x;
+    mov.u32 %r1, %ntid.x;
+    mov.u32 %r2, %tid.x;
+    mad.lo.u32 %r3, %r0, %r1, %r2;
+
+    setp.ge.u32 %p0, %r3, 1286;
+    @%p0 bra DONE;
+
+    ld.param.u64 %rd0, [parameters];
+    ld.param.u64 %rd1, [gradients];
+    ld.param.u64 %rd2, [candidate];
+    ld.param.u64 %rd3, [error_flag];
+
+    mul.wide.u32 %rd4, %r3, 8;
+    add.u64 %rd5, %rd0, %rd4;
+    add.u64 %rd6, %rd1, %rd4;
+    add.u64 %rd7, %rd2, %rd4;
+
+    ld.global.f64 %d0, [%rd5];
+    ld.global.f64 %d1, [%rd6];
+
+    testp.finite.f64 %p1, %d0;
+    testp.finite.f64 %p2, %d1;
+    and.pred %p3, %p1, %p2;
+    @!%p3 bra INVALID;
+
+    setp.lt.u32 %p4, %r3, 125;
+    @%p4 bra BETA;
+
+    setp.lt.u32 %p5, %r3, 1161;
+    @%p5 bra EDGE;
+
+GAMMA:
+    mov.f64 %d2, 0d3F847AE147AE147B;
+    mov.f64 %d3, 0dBFD0000000000000;
+    mov.f64 %d4, 0d3FD0000000000000;
+    bra APPLY;
+
+BETA:
+    mov.f64 %d2, 0d3F847AE147AE147B;
+    mov.f64 %d3, 0d0000000000000000;
+    mov.f64 %d4, 0d3FF0000000000000;
+    bra APPLY;
+
+EDGE:
+    mov.f64 %d2, 0d3F1A36E2EB1C432D;
+    mov.f64 %d3, 0d0000000000000000;
+    mov.f64 %d4, 0d3FA47AE147AE147B;
+
+APPLY:
+    ld.param.f64 %d9, [learning_scale];
+    testp.finite.f64 %p7, %d9;
+    @!%p7 bra INVALID;
+    setp.le.f64 %p8, %d9, 0d0000000000000000;
+    @%p8 bra INVALID;
+    setp.gt.f64 %p9, %d9, 0d3FF0000000000000;
+    @%p9 bra INVALID;
+    mul.rn.f64 %d2, %d2, %d9;
+    mul.rn.f64 %d5, %d1, %d2;
+    sub.rn.f64 %d6, %d0, %d5;
+
+    testp.finite.f64 %p6, %d6;
+    @!%p6 bra INVALID;
+
+    max.f64 %d7, %d6, %d3;
+    min.f64 %d8, %d7, %d4;
+
+    st.global.f64 [%rd7], %d8;
+    bra DONE;
+
+INVALID:
+    atom.global.or.b32 %r4, [%rd3], 1;
+
+DONE:
+    ret;
+}

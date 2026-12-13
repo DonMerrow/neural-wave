@@ -1,0 +1,122 @@
+.version 8.4
+.target sm_86
+.address_size 64
+
+.visible .entry wave_language_objective(
+    .param .u64 logits,
+    .param .u64 probabilities,
+    .param .u64 delta,
+    .param .u64 loss,
+    .param .u32 target
+)
+.reqntid 1, 1, 1
+{
+    .reg .pred %p<4>;
+    .reg .b32 %r<6>;
+    .reg .b64 %rd<12>;
+    .reg .f64 %d<16>;
+    .reg .f32 %f<4>;
+
+    ld.param.u64 %rd0, [logits];
+    ld.param.u64 %rd1, [probabilities];
+    ld.param.u64 %rd2, [delta];
+    ld.param.u64 %rd3, [loss];
+    ld.param.u32 %r0, [target];
+
+    setp.ge.u32 %p0, %r0, 256;
+    @%p0 bra INVALID_TARGET;
+
+    // Find maximum logit for stable softmax.
+
+    ld.global.f64 %d0, [%rd0];
+    mov.u32 %r1, 1;
+
+MAX_LOOP:
+    mul.wide.u32 %rd4, %r1, 8;
+    add.u64 %rd5, %rd0, %rd4;
+
+    ld.global.f64 %d1, [%rd5];
+    max.f64 %d0, %d0, %d1;
+
+    add.u32 %r1, %r1, 1;
+    setp.lt.u32 %p0, %r1, 256;
+    @%p0 bra MAX_LOOP;
+
+    // Calculate shifted exponentials and sum.
+
+    mov.f64 %d2, 0d0000000000000000;
+    mov.u32 %r1, 0;
+
+EXP_LOOP:
+    mul.wide.u32 %rd4, %r1, 8;
+    add.u64 %rd5, %rd0, %rd4;
+    add.u64 %rd6, %rd1, %rd4;
+
+    ld.global.f64 %d1, [%rd5];
+    sub.f64 %d3, %d1, %d0;
+
+    // exp(x) = exp2(x * log2(e)).
+    mul.f64 %d4, %d3, 0d3ff71547652b82fe;
+    cvt.rn.f32.f64 %f0, %d4;
+    ex2.approx.f32 %f1, %f0;
+    cvt.f64.f32 %d5, %f1;
+
+    st.global.f64 [%rd6], %d5;
+    add.f64 %d2, %d2, %d5;
+
+    add.u32 %r1, %r1, 1;
+    setp.lt.u32 %p0, %r1, 256;
+    @%p0 bra EXP_LOOP;
+
+    // Stable cross-entropy:
+    // log(sum(exp(z-max))) + max - target_logit
+
+    cvt.rn.f32.f64 %f2, %d2;
+    lg2.approx.f32 %f3, %f2;
+    cvt.f64.f32 %d6, %f3;
+
+    mul.f64 %d6, %d6, 0d3fe62e42fefa39ef;
+
+    mul.wide.u32 %rd7, %r0, 8;
+    add.u64 %rd8, %rd0, %rd7;
+
+    ld.global.f64 %d7, [%rd8];
+    sub.f64 %d8, %d0, %d7;
+    add.f64 %d8, %d8, %d6;
+
+    st.global.f64 [%rd3], %d8;
+
+    // Normalize probabilities.
+    // Gradient = probability - one_hot(target).
+
+    mov.u32 %r1, 0;
+
+GRADIENT_LOOP:
+    mul.wide.u32 %rd4, %r1, 8;
+    add.u64 %rd6, %rd1, %rd4;
+    add.u64 %rd9, %rd2, %rd4;
+
+    ld.global.f64 %d5, [%rd6];
+
+    div.rn.f64 %d9, %d5, %d2;
+
+    st.global.f64 [%rd6], %d9;
+
+    mov.f64 %d10, %d9;
+
+    setp.eq.u32 %p1, %r1, %r0;
+    @%p1 sub.f64 %d10, %d10, 0d3ff0000000000000;
+
+    st.global.f64 [%rd9], %d10;
+
+    add.u32 %r1, %r1, 1;
+    setp.lt.u32 %p0, %r1, 256;
+    @%p0 bra GRADIENT_LOOP;
+
+    ret;
+
+INVALID_TARGET:
+    mov.b64 %rd10, 0x7ff8000000000000;
+    st.global.b64 [%rd3], %rd10;
+    ret;
+}

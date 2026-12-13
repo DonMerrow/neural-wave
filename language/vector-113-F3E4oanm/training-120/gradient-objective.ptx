@@ -1,0 +1,60 @@
+.version 8.4
+.target sm_86
+.address_size 64
+
+.visible .entry wave_gradient_objective(
+    .param .u64 history,
+    .param .u64 adjoint,
+    .param .u64 loss
+)
+.reqntid 1, 1, 1
+{
+    .reg .pred %p<2>;
+    .reg .b32 %r<4>;
+    .reg .b64 %rd<12>;
+    .reg .f64 %d<8>;
+
+    ld.param.u64 %rd0, [history];
+    ld.param.u64 %rd1, [adjoint];
+    ld.param.u64 %rd2, [loss];
+
+    mov.u32 %r0, 0;
+
+CLEAR:
+    mul.wide.u32 %rd3, %r0, 8;
+    add.u64 %rd4, %rd1, %rd3;
+
+    st.global.u64 [%rd4], 0;
+
+    add.u32 %r0, %r0, 1;
+    setp.lt.u32 %p0, %r0, 24750;
+    @%p0 bra CLEAR;
+
+    add.u64 %rd5, %rd0, 195000;
+    add.u64 %rd6, %rd1, 195000;
+
+    mov.f64 %d0, 0d0000000000000000;
+    mov.u32 %r1, 0;
+
+OBJECTIVE:
+    mul.wide.u32 %rd7, %r1, 8;
+
+    add.u64 %rd8, %rd5, %rd7;
+    add.u64 %rd9, %rd6, %rd7;
+
+    ld.global.f64 %d1, [%rd8];
+
+    fma.rn.f64 %d0, %d1, %d1, %d0;
+
+    st.global.f64 [%rd9], %d1;
+
+    add.u32 %r1, %r1, 1;
+    setp.lt.u32 %p1, %r1, 375;
+    @%p1 bra OBJECTIVE;
+
+    mul.rn.f64 %d0, %d0, 0d3FE0000000000000;
+
+    st.global.f64 [%rd2], %d0;
+
+    ret;
+}

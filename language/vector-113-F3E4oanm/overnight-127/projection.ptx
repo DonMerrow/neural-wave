@@ -1,0 +1,58 @@
+.version 8.4
+.target sm_86
+.address_size 64
+
+.visible .entry wave_projection(
+    .param .u64 history,
+    .param .u64 projection,
+    .param .u64 logits
+)
+.reqntid 256, 1, 1
+{
+    .reg .pred %p<2>;
+    .reg .b32 %r<8>;
+    .reg .b64 %rd<12>;
+    .reg .f64 %d<5>;
+
+    ld.param.u64 %rd0, [history];
+    ld.param.u64 %rd1, [projection];
+    ld.param.u64 %rd2, [logits];
+
+    mov.u32 %r0, %tid.x;
+
+    // Final temporal frame.
+    add.u64 %rd3, %rd0, 189000;
+
+    // Class-specific weight row.
+    mul.wide.u32 %rd4, %r0, 3000;
+    add.u64 %rd5, %rd1, %rd4;
+
+    // Class-specific bias.
+    mul.wide.u32 %rd6, %r0, 8;
+    add.u64 %rd7, %rd1, 768000;
+    add.u64 %rd7, %rd7, %rd6;
+
+    ld.global.f64 %d0, [%rd7];
+
+    mov.u32 %r1, 0;
+
+PROJECT_LOOP:
+    mul.wide.u32 %rd8, %r1, 8;
+
+    add.u64 %rd9, %rd3, %rd8;
+    add.u64 %rd10, %rd5, %rd8;
+
+    ld.global.f64 %d1, [%rd9];
+    ld.global.f64 %d2, [%rd10];
+
+    fma.rn.f64 %d0, %d1, %d2, %d0;
+
+    add.u32 %r1, %r1, 1;
+    setp.lt.u32 %p0, %r1, 375;
+    @%p0 bra PROJECT_LOOP;
+
+    add.u64 %rd11, %rd2, %rd6;
+    st.global.f64 [%rd11], %d0;
+
+    ret;
+}

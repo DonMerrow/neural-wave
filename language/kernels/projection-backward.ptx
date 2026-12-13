@@ -1,0 +1,136 @@
+.version 8.4
+.target sm_86
+.address_size 64
+
+// Projection weight and bias gradients.
+
+.visible .entry wave_projection_backward(
+    .param .u64 history,
+    .param .u64 delta,
+    .param .u64 gradient
+)
+.reqntid 128, 1, 1
+{
+    .reg .pred %p<3>;
+    .reg .b32 %r<8>;
+    .reg .b64 %rd<12>;
+    .reg .f64 %d<4>;
+
+    ld.param.u64 %rd0, [history];
+    ld.param.u64 %rd1, [delta];
+    ld.param.u64 %rd2, [gradient];
+
+    mov.u32 %r0, %ctaid.x;
+    mov.u32 %r1, %tid.x;
+
+    setp.ge.u32 %p0, %r1, 126;
+    @%p0 bra DONE;
+
+    mul.wide.u32 %rd3, %r0, 8;
+    add.u64 %rd4, %rd1, %rd3;
+    ld.global.f64 %d0, [%rd4];
+
+    setp.eq.u32 %p1, %r1, 125;
+    @%p1 bra BIAS;
+
+    // Weight gradient = delta[class] * state[node].
+
+    mul.wide.u32 %rd5, %r1, 8;
+    add.u64 %rd6, %rd0, 31000;
+    add.u64 %rd6, %rd6, %rd5;
+
+    ld.global.f64 %d1, [%rd6];
+    mul.f64 %d2, %d0, %d1;
+
+    mul.wide.u32 %rd7, %r0, 1000;
+    add.u64 %rd8, %rd2, %rd7;
+    add.u64 %rd8, %rd8, %rd5;
+
+    st.global.f64 [%rd8], %d2;
+    bra DONE;
+
+BIAS:
+    add.u64 %rd9, %rd2, 256000;
+    add.u64 %rd9, %rd9, %rd3;
+    st.global.f64 [%rd9], %d0;
+
+DONE:
+    ret;
+}
+
+// Propagate language error into the Wave lattice.
+
+.visible .entry wave_language_adjoint(
+    .param .u64 projection,
+    .param .u64 delta,
+    .param .u64 adjoint
+)
+.reqntid 128, 1, 1
+{
+    .reg .pred %p<3>;
+    .reg .b32 %r<8>;
+    .reg .b64 %rd<12>;
+    .reg .f64 %d<5>;
+
+    ld.param.u64 %rd0, [projection];
+    ld.param.u64 %rd1, [delta];
+    ld.param.u64 %rd2, [adjoint];
+
+    mov.u32 %r0, %tid.x;
+
+    // Clear all 4250 extended-history adjoint values.
+
+    mov.u32 %r1, %r0;
+
+CLEAR_LOOP:
+    setp.ge.u32 %p0, %r1, 4250;
+    @%p0 bra CLEAR_DONE;
+
+    mul.wide.u32 %rd3, %r1, 8;
+    add.u64 %rd4, %rd2, %rd3;
+
+    st.global.u64 [%rd4], 0;
+
+    add.u32 %r1, %r1, 128;
+    bra CLEAR_LOOP;
+
+CLEAR_DONE:
+    bar.sync 0;
+
+    setp.ge.u32 %p1, %r0, 125;
+    @%p1 bra ADJOINT_DONE;
+
+    // State gradient = sum(W[class,node] * delta[class]).
+
+    mul.wide.u32 %rd5, %r0, 8;
+
+    mov.f64 %d0, 0d0000000000000000;
+    mov.u32 %r2, 0;
+
+CLASS_LOOP:
+    mul.wide.u32 %rd6, %r2, 1000;
+    add.u64 %rd7, %rd0, %rd6;
+    add.u64 %rd7, %rd7, %rd5;
+
+    mul.wide.u32 %rd8, %r2, 8;
+    add.u64 %rd9, %rd1, %rd8;
+
+    ld.global.f64 %d1, [%rd7];
+    ld.global.f64 %d2, [%rd9];
+
+    fma.rn.f64 %d0, %d1, %d2, %d0;
+
+    add.u32 %r2, %r2, 1;
+    setp.lt.u32 %p2, %r2, 256;
+    @%p2 bra CLASS_LOOP;
+
+    // Seed final frame of extended Wave history.
+
+    add.u64 %rd10, %rd2, 33000;
+    add.u64 %rd10, %rd10, %rd5;
+
+    st.global.f64 [%rd10], %d0;
+
+ADJOINT_DONE:
+    ret;
+}

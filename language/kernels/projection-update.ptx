@@ -1,0 +1,86 @@
+.version 8.4
+.target sm_86
+.address_size 64
+
+.visible .entry wave_projection_update(
+    .param .u64 parameters,
+    .param .u64 gradients,
+    .param .u64 candidate,
+    .param .u64 error_flag,
+    .param .f64 learning_scale
+)
+.reqntid 128, 1, 1
+{
+    .reg .pred %p<8>;
+    .reg .b32 %r<8>;
+    .reg .b64 %rd<12>;
+    .reg .f64 %d<10>;
+
+    ld.param.u64 %rd0, [parameters];
+    ld.param.u64 %rd1, [gradients];
+    ld.param.u64 %rd2, [candidate];
+    ld.param.u64 %rd3, [error_flag];
+    ld.param.f64 %d0, [learning_scale];
+
+    mov.u32 %r0, %ctaid.x;
+    mov.u32 %r1, %tid.x;
+
+    mad.lo.u32 %r2, %r0, 128, %r1;
+
+    setp.ge.u32 %p0, %r2, 32256;
+    @%p0 bra DONE;
+
+    // Validate adaptive learning scale.
+
+    testp.finite.f64 %p1, %d0;
+    @!%p1 bra INVALID;
+
+    setp.le.f64 %p2, %d0, 0d0000000000000000;
+    @%p2 bra INVALID;
+
+    setp.gt.f64 %p3, %d0, 0d3ff0000000000000;
+    @%p3 bra INVALID;
+
+    // Locate parameter and gradient.
+
+    mul.wide.u32 %rd4, %r2, 8;
+
+    add.u64 %rd5, %rd0, %rd4;
+    add.u64 %rd6, %rd1, %rd4;
+    add.u64 %rd7, %rd2, %rd4;
+
+    ld.global.f64 %d1, [%rd5];
+    ld.global.f64 %d2, [%rd6];
+
+    testp.finite.f64 %p4, %d1;
+    @!%p4 bra INVALID;
+
+    testp.finite.f64 %p5, %d2;
+    @!%p5 bra INVALID;
+
+    // Initial learning rate: 0.001.
+
+    mul.f64 %d3, %d0, 0d3f50624dd2f1a9fc;
+
+    // Elementwise gradient clipping to [-1,+1].
+
+    max.f64 %d2, %d2, 0dbff0000000000000;
+    min.f64 %d2, %d2, 0d3ff0000000000000;
+
+    // Candidate = parameter - learning_rate * gradient.
+
+    neg.f64 %d4, %d3;
+    fma.rn.f64 %d5, %d4, %d2, %d1;
+
+    testp.finite.f64 %p6, %d5;
+    @!%p6 bra INVALID;
+
+    st.global.f64 [%rd7], %d5;
+    bra DONE;
+
+INVALID:
+    atom.global.or.b32 %r3, [%rd3], 1;
+
+DONE:
+    ret;
+}

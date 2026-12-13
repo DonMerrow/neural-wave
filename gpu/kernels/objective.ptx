@@ -1,0 +1,91 @@
+.version 8.4
+.target sm_86
+.address_size 64
+
+.visible .entry wave_objective(
+    .param .u64 history,
+    .param .u64 targets,
+    .param .u64 adjoint,
+    .param .u64 loss
+)
+.reqntid 128, 1, 1
+{
+    .reg .pred %p<4>;
+    .reg .b32 %r<4>;
+    .reg .b64 %rd<12>;
+    .reg .f64 %d<8>;
+
+    ld.param.u64 %rd0, [history];
+    ld.param.u64 %rd1, [targets];
+    ld.param.u64 %rd2, [adjoint];
+    ld.param.u64 %rd3, [loss];
+
+    mov.u32 %r0, %tid.x;
+    mov.u32 %r1, %r0;
+
+    // Clear all 34 adjoint frames.
+CLEAR:
+    setp.ge.u32 %p0, %r1, 4250;
+    @%p0 bra CLEARED;
+
+    mul.wide.u32 %rd4, %r1, 8;
+    add.u64 %rd5, %rd2, %rd4;
+
+    st.global.u64 [%rd5], 0;
+
+    add.u32 %r1, %r1, 128;
+    bra CLEAR;
+
+CLEARED:
+    bar.sync 0;
+
+    setp.ne.u32 %p1, %r0, 0;
+    @%p1 bra DONE;
+
+    mov.f64 %d0, 0d0000000000000000;
+
+    // Mass: time 4, node 31.
+    ld.global.f64 %d1, [%rd0+3248];
+    ld.global.f64 %d2, [%rd1];
+    sub.rn.f64 %d3, %d1, %d2;
+    st.global.f64 [%rd2+5248], %d3;
+
+    mul.rn.f64 %d4, %d3, %d3;
+    mul.rn.f64 %d4, %d4, 0d3FE0000000000000;
+    add.rn.f64 %d0, %d0, %d4;
+
+    // Acceleration: time 12, node 62.
+    ld.global.f64 %d1, [%rd0+11496];
+    ld.global.f64 %d2, [%rd1+8];
+    sub.rn.f64 %d3, %d1, %d2;
+    st.global.f64 [%rd2+13496], %d3;
+
+    mul.rn.f64 %d4, %d3, %d3;
+    mul.rn.f64 %d4, %d4, 0d3FE0000000000000;
+    add.rn.f64 %d0, %d0, %d4;
+
+    // Force: time 20, node 93.
+    ld.global.f64 %d1, [%rd0+19744];
+    ld.global.f64 %d2, [%rd1+16];
+    sub.rn.f64 %d3, %d1, %d2;
+    st.global.f64 [%rd2+21744], %d3;
+
+    mul.rn.f64 %d4, %d3, %d3;
+    mul.rn.f64 %d4, %d4, 0d3FE0000000000000;
+    add.rn.f64 %d0, %d0, %d4;
+
+    // Force: time 32, node 17.
+    ld.global.f64 %d1, [%rd0+31136];
+    ld.global.f64 %d2, [%rd1+24];
+    sub.rn.f64 %d3, %d1, %d2;
+    st.global.f64 [%rd2+33136], %d3;
+
+    mul.rn.f64 %d4, %d3, %d3;
+    mul.rn.f64 %d4, %d4, 0d3FE0000000000000;
+    add.rn.f64 %d0, %d0, %d4;
+
+    st.global.f64 [%rd3], %d0;
+
+DONE:
+    ret;
+}
