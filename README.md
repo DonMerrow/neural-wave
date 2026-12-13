@@ -134,9 +134,11 @@ Important preserved baselines:
 - baseline/041: dual nonlinear learning
 - baseline/043: independent generalization benchmark
 
-## Limitations
+## Production Use
 
-This is experimental research, not a production AI system.
+Alice 3.0 uses Neural Wave in its production training workflow on Mother.
+
+## Limitations
 
 The results demonstrate differentiable distributed wave
 dynamics and measurable internal parameter learning.
